@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from transcribe.config import get_settings
-from transcribe.engines import AVAILABLE_ENGINES, get_transcriber
+from transcribe.engines import AVAILABLE_ENGINES, default_model, get_transcriber
 from transcribe.errors import TranscribeError
 from transcribe.log import setup_logging
 from transcribe.pipeline.formats import format_clock
@@ -36,7 +36,12 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="python -m transcribe", description="Transcribe a YouTube video.")
     p.add_argument("url", help="YouTube video, Shorts or youtu.be link")
     p.add_argument("--engine", choices=AVAILABLE_ENGINES, default=settings.transcribe_engine)
-    p.add_argument("--model", default=None, help=f"Whisper model (default: {settings.whisper_model})")
+    p.add_argument(
+        "--model",
+        default=None,
+        help=f"Model for the engine (defaults: local {settings.whisper_model}, gemini {default_model('gemini', settings)}, "
+        f"openai {settings.openai_model})",
+    )
     p.add_argument("--language", default="auto", help="ISO code such as en, hi, te, es; or auto (default)")
     p.add_argument(
         "--source-mode",

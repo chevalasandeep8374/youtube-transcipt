@@ -91,7 +91,7 @@ def test_submit_poll_and_download_every_format(client: TestClient) -> None:
     assert (job["engine"], job["model"], job["detected_language"]) == ("local", "small", "en")
     assert job["source"] == {
         "type": "audio_transcription", "label": "Transcribed from audio", "language": "en",
-        "engine": "fake", "punctuated_by_llm": False, "needs_translation": False,
+        "engine": "fake:fake-1", "punctuated_by_llm": False, "needs_translation": False,
     }  # fmt: skip
     assert job["formats"] == ["txt", "timestamped", "srt", "vtt", "json"]
     assert job["error"] is None and job["finished_at"]
@@ -137,7 +137,6 @@ def test_url_is_stored_in_canonical_form(client: TestClient) -> None:
         ({"url": "https://vimeo.com/1"}, 400, "invalid_url"),
         ({"url": "https://www.youtube.com/playlist?list=PL1"}, 400, "unsupported_url"),
         ({"url": "https://www.youtube.com/@channel"}, 400, "unsupported_url"),
-        ({"url": URL, "engine": "gemini"}, 400, "engine_unavailable"),
         ({"url": URL, "engine": "whisperx"}, 422, "invalid_request"),
         ({"url": URL, "language": "english"}, 422, "invalid_request"),
         ({"url": ""}, 422, "invalid_request"),

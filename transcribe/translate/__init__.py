@@ -14,7 +14,7 @@ from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from typing import Protocol
 
-from transcribe.config import Settings
+from transcribe.config import Settings, secret_value
 from transcribe.errors import EngineError, TranscribeError
 from transcribe.languages import base_code
 from transcribe.llm.gemini import ResponseMismatch
@@ -196,7 +196,7 @@ def translate_transcript(
 def translator_unavailable_reason(settings: Settings) -> str | None:
     """Why the configured translator can't run, or None if it can."""
     if settings.translator == "gemini":
-        if not settings.gemini_api_key or not settings.gemini_api_key.get_secret_value().strip():
+        if not secret_value(settings.gemini_api_key):
             return "Translation needs GEMINI_API_KEY (or set TRANSLATOR=local for offline Argos Translate)."
         return None
     if importlib.util.find_spec("argostranslate") is None:

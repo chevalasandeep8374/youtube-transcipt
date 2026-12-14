@@ -55,7 +55,7 @@ def test_home_has_form_permission_checkbox_and_policy(client: TestClient) -> Non
     assert USE_POLICY in html
     assert 'id="history"' in html
     assert '<option value="auto">Detect automatically</option>' in html
-    assert '<option value="local" selected>' in html
+    assert re.search(r'<option value="local" selected\s*>', html)
 
 
 def test_home_explains_translation_is_off_without_a_key(client: TestClient) -> None:

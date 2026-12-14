@@ -27,7 +27,7 @@ from transcribe.api.schemas import (
     TranslateResponse,
 )
 from transcribe.config import Settings, get_settings
-from transcribe.engines import AVAILABLE_ENGINES, default_model
+from transcribe.engines import AVAILABLE_ENGINES, default_model, engine_unavailable_reason
 from transcribe.errors import TranscribeError
 from transcribe.jobs.store import JobRecord, JobStatus, JobStore, TranslationState, utcnow
 from transcribe.languages import base_code
@@ -176,9 +176,11 @@ def create_app(
 
         engine = body.engine or settings.transcribe_engine
         if engine not in AVAILABLE_ENGINES:
-            raise ApiError(
-                400, "engine_unavailable", f"The {engine} engine isn't available yet. Use: {', '.join(AVAILABLE_ENGINES)}."
-            )
+            raise ApiError(400, "engine_unavailable", f"Unknown engine {engine}. Use: {', '.join(AVAILABLE_ENGINES)}.")
+        # An injected factory (tests) brings its own engines; otherwise the engine needs its key.
+        reason = None if transcriber_factory is not None else engine_unavailable_reason(engine, settings)
+        if reason:
+            raise ApiError(400, "engine_unavailable", reason)
 
         targets = list(dict.fromkeys(body.target_languages))
         if targets:
@@ -274,5 +276,7 @@ def create_app(
         log.info("job deleted", extra={"job": job.id, "was": job.status.value})
         return Response(status_code=204)
 
-    register_web(app, settings, translator_injected=translator is not None)
+    register_web(
+        app, settings, translator_injected=translator is not None, engines_injected=transcriber_factory is not None
+    )
     return app

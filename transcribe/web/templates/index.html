@@ -28,8 +28,10 @@
         <label for="engine" class="block text-sm font-medium">Engine (when there's no transcript)</label>
         <select id="engine" name="engine"
                 class="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950">
-          {% for e in config.engines %}<option value="{{ e.id }}" {% if e.id == config.default_engine %}selected{% endif %}>{{ e.name }}</option>{% endfor %}
+          {% for e in config.engines %}<option value="{{ e.id }}" {% if e.id == config.default_engine and not e.reason %}selected{% endif %} {% if e.reason %}disabled title="{{ e.reason }}"{% endif %}>{{ e.name }}{% if e.reason %} (needs a key){% endif %}</option>{% endfor %}
         </select>
+        {% set missing = config.engines | selectattr("reason") | list %}
+        {% if missing %}<p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{% for e in missing %}{{ e.reason }} {% endfor %}</p>{% endif %}
       </div>
     </div>
 

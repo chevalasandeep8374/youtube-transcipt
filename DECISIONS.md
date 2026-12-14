@@ -216,3 +216,29 @@ Recorded so Phase 5 has a starting point. Measured on an RTX 4050 Laptop GPU (6 
 65. **Polling every 1.5 s** while the job or any translation is active; it stops when everything
     is finished.
 66. **Side by side on phones stacks** the translation under the original line.
+
+## Phase 4: engines
+
+67. **API engines upload MP3, not WAV.** A 10-minute 16 kHz WAV is ~19 MB, which with base64 is
+    over Gemini's inline request limit. MP3 at 64 kbit/s is ~5 MB (also under OpenAI's 25 MB).
+    The file is deleted right after the request.
+68. **Gemini audio goes inline**, not through the Files API: one request per chunk, nothing left
+    stored on Google's side.
+69. **Gemini timestamps are repaired, never trusted blindly:** sorted by the reported time, kept
+    inside the chunk, each segment starts after the previous one ends; text is never changed. A
+    malformed reply is retried once, then the job fails with a readable error.
+70. **`GEMINI_TRANSCRIBE_MODEL`** (optional) lets transcription use a different model from
+    punctuation/translation; by default all use `GEMINI_MODEL`.
+71. **OpenAI defaults to `whisper-1`.** OpenAI's recommended `gpt-transcribe` returns text without
+    timestamps, which can't make subtitles. `whisper-1` (segments + words) and
+    `gpt-4o-transcribe-diarize` (segments; speaker labels ignored) are the only models that return
+    timestamps; OpenAI shuts both down on 2027-02-26. Other models are refused with a clear message.
+72. **OpenAI's language is reported as an English name** ("telugu"); it is mapped to an ISO code.
+73. **API engines are labelled `name:model`** in `source.engine` (`gemini:gemini-3.8-flash`,
+    `openai:whisper-1`); local stays `faster-whisper:<model>`.
+74. **Engine keys are checked before queuing** (`400 engine_unavailable`), even though a video with
+    a transcript wouldn't need the engine: the job can't know until it runs, and failing later is worse.
+75. **Long timeouts for API engines** (`API_TRANSCRIBE_TIMEOUT_SECONDS`, 600 s per chunk):
+    Gemini took 68 s for 76 s of audio in testing.
+76. **OpenAI not verified live:** no `OPENAI_API_KEY` was available, so the openai engine is tested
+    offline only (fake client covering verbose_json, diarized_json, word attachment, errors).

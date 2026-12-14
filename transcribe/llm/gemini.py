@@ -14,7 +14,7 @@ from typing import Any
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
-from transcribe.config import Settings
+from transcribe.config import Settings, secret_value
 from transcribe.errors import EngineError
 
 log = logging.getLogger(__name__)
@@ -59,12 +59,12 @@ def _is_retryable(exc: BaseException) -> bool:
 
 
 class GeminiClient:
-    def __init__(self, settings: Settings) -> None:
-        if not settings.gemini_api_key:
+    def __init__(self, settings: Settings, *, model: str | None = None, timeout_seconds: int | None = None) -> None:
+        self._key = secret_value(settings.gemini_api_key)
+        if not self._key:
             raise EngineError("GEMINI_API_KEY isn't set.")
-        self.model = settings.gemini_model
-        self._key = settings.gemini_api_key
-        self._timeout_ms = settings.gemini_timeout_seconds * 1000
+        self.model = model or settings.gemini_model
+        self._timeout_ms = (timeout_seconds or settings.gemini_timeout_seconds) * 1000
         self._client: Any = None
         self._lock = threading.Lock()
 
@@ -74,9 +74,7 @@ class GeminiClient:
                 from google import genai
                 from google.genai import types
 
-                self._client = genai.Client(
-                    api_key=self._key.get_secret_value(), http_options=types.HttpOptions(timeout=self._timeout_ms)
-                )
+                self._client = genai.Client(api_key=self._key, http_options=types.HttpOptions(timeout=self._timeout_ms))
             return self._client
 
     @retry(
@@ -85,8 +83,9 @@ class GeminiClient:
         stop=stop_after_attempt(5),
         reraise=True,
     )
-    def generate_json(self, prompt: str, *, system: str, schema: dict[str, Any] | None = None) -> str:
-        """Return the model's JSON text for `prompt` (temperature 0)."""
+    def generate_json(self, prompt: Any, *, system: str, schema: dict[str, Any] | None = None) -> str:
+        """Return the model's JSON text for `prompt` (temperature 0). `prompt` is text, or a list of
+        parts such as audio bytes followed by text."""
         from google.genai import types
 
         config = types.GenerateContentConfig(

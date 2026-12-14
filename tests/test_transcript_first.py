@@ -91,7 +91,7 @@ def test_no_captions_uses_audio_path(settings: Settings, ffmpeg: str, tmp_path: 
     assert ydl.events == ["info", "audio"]
     assert len(engine.calls) == 1
     assert saved_source(tmp_path) == {
-        "type": "audio_transcription", "language": "en", "engine": "fake",
+        "type": "audio_transcription", "language": "en", "engine": "fake:fake-1",
         "punctuated_by_llm": False, "needs_translation": False,
     }  # fmt: skip
 

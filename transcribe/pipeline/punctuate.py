@@ -12,7 +12,7 @@ import unicodedata
 from collections.abc import Sequence
 from typing import Protocol
 
-from transcribe.config import Settings
+from transcribe.config import Settings, secret_value
 from transcribe.models import Segment
 
 log = logging.getLogger(__name__)
@@ -111,6 +111,6 @@ class GeminiPunctuator:
 
 def get_punctuator(settings: Settings) -> Punctuator | None:
     """The configured punctuator, or None when no Gemini key is set."""
-    if not settings.gemini_api_key:
+    if not secret_value(settings.gemini_api_key):
         return None
     return GeminiPunctuator(settings)

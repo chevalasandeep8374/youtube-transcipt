@@ -81,7 +81,7 @@ def normalize_language(language: str | None) -> str | None:
 
 def source_engine(transcriber: Transcriber) -> str:
     """The engine label recorded in outputs, e.g. faster-whisper:large-v3."""
-    return f"faster-whisper:{transcriber.model}" if transcriber.name == "local" else transcriber.name
+    return f"faster-whisper:{transcriber.model}" if transcriber.name == "local" else f"{transcriber.name}:{transcriber.model}"
 
 
 def transcribe_wav(

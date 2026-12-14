@@ -11,17 +11,17 @@ from fastapi.templating import Jinja2Templates
 from transcribe import __version__
 from transcribe.api.schemas import MAX_TARGETS
 from transcribe.config import Settings
-from transcribe.engines import AVAILABLE_ENGINES
+from transcribe.engines import AVAILABLE_ENGINES, default_model, engine_unavailable_reason
 from transcribe.languages import COMMON_TARGETS, NAMES
 from transcribe.translate import translator_unavailable_reason
 
 HERE = Path(__file__).parent
 USE_POLICY = "Only transcribe videos you own or have permission to use."
 PERMISSION_LABEL = "I own this video or have permission to transcribe it."
-ENGINE_LABELS = {"local": "Local (faster-whisper)", "gemini": "Gemini", "openai": "OpenAI"}
+ENGINE_LABELS = {"local": "Local (faster-whisper)", "gemini": "Gemini API", "openai": "OpenAI API"}
 
 
-def page_config(settings: Settings, *, translator_injected: bool) -> dict[str, Any]:
+def page_config(settings: Settings, *, translator_injected: bool, engines_injected: bool = False) -> dict[str, Any]:
     """Everything the page script needs that the JSON API doesn't already return."""
     reason = None if translator_injected else translator_unavailable_reason(settings)
     common = [{"code": c, "name": NAMES[c]} for c in COMMON_TARGETS]
@@ -32,18 +32,27 @@ def page_config(settings: Settings, *, translator_injected: bool) -> dict[str, A
         "common_targets": list(COMMON_TARGETS),
         "max_targets": MAX_TARGETS,
         "translation": {"available": reason is None, "reason": reason, "engine": settings.translator},
-        "engines": [{"id": e, "name": ENGINE_LABELS.get(e, e)} for e in AVAILABLE_ENGINES],
+        "engines": [
+            {
+                "id": e,
+                "name": f"{ENGINE_LABELS.get(e, e)} · {default_model(e, settings)}",
+                "reason": None if engines_injected else engine_unavailable_reason(e, settings),
+            }
+            for e in AVAILABLE_ENGINES
+        ],
         "default_engine": settings.transcribe_engine,
     }
 
 
-def register_web(app: FastAPI, settings: Settings, *, translator_injected: bool = False) -> None:
+def register_web(
+    app: FastAPI, settings: Settings, *, translator_injected: bool = False, engines_injected: bool = False
+) -> None:
     templates = Jinja2Templates(directory=HERE / "templates")
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 
     def render(request: Request, template: str, status: int = 200, **context: Any) -> HTMLResponse:
         context |= {
-            "config": page_config(settings, translator_injected=translator_injected),
+            "config": page_config(settings, translator_injected=translator_injected, engines_injected=engines_injected),
             "version": __version__,
             "use_policy": USE_POLICY,
             "permission_label": PERMISSION_LABEL,

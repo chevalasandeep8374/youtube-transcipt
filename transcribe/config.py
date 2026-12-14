@@ -25,6 +25,15 @@ class Settings(BaseSettings):
     gemini_model: str = Field("gemini-3.8-flash", alias="GEMINI_MODEL")
     gemini_timeout_seconds: int = Field(120, alias="GEMINI_TIMEOUT_SECONDS")
     punctuate_chunk_words: int = Field(3000, alias="PUNCTUATE_CHUNK_WORDS")
+    # Audio transcription with the gemini engine; defaults to GEMINI_MODEL.
+    gemini_transcribe_model: str | None = Field(None, alias="GEMINI_TRANSCRIBE_MODEL")
+
+    # OpenAI transcription. Only models that return timestamps work: whisper-1 (segment + word
+    # timestamps) or gpt-4o-transcribe-diarize (segment timestamps).
+    openai_model: str = Field("whisper-1", alias="OPENAI_MODEL")
+
+    # Per-chunk request timeout for the gemini and openai engines (a chunk is up to ~10 minutes).
+    api_transcribe_timeout_seconds: int = Field(600, alias="API_TRANSCRIBE_TIMEOUT_SECONDS")
 
     # Translation
     translator: Literal["gemini", "local"] = Field("gemini", alias="TRANSLATOR")
@@ -72,3 +81,11 @@ class Settings(BaseSettings):
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
     return Settings()
+
+
+def secret_value(secret: SecretStr | str | None) -> str:
+    """The plain value of a key (empty when unset). Accepts str too, for settings built with model_copy."""
+    if secret is None:
+        return ""
+    value = secret.get_secret_value() if isinstance(secret, SecretStr) else str(secret)
+    return value.strip()

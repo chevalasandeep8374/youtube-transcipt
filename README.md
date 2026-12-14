@@ -4,8 +4,8 @@ Paste a YouTube link, get an accurate transcript with timestamps.
 
 > **Use policy:** Only transcribe videos you own or have permission to use.
 
-Status: web page, HTTP API and command line; transcript-first; translation into up to 5 languages.
-Gemini/OpenAI transcription engines, Docker setup and the accuracy table come in later phases.
+Status: web page, HTTP API and command line; transcript-first; three transcription engines;
+translation into up to 5 languages. Docker setup and the accuracy table come in Phase 5.
 
 ## Web page
 
@@ -96,6 +96,36 @@ Every output records its source in `transcript.json`:
 `faster-whisper:<model>`. The job status shows the same as a `source.label`: "Creator captions",
 "YouTube auto-captions" or "Transcribed from audio".
 
+## Engines
+
+When a video has no transcript to reuse, its audio is transcribed by one of three engines. Pick one
+per job (`engine` in the API, the Engine menu on the page, `--engine` in the CLI); the default is
+`TRANSCRIBE_ENGINE`.
+
+| Engine | Needs | Model (setting) | Timestamps |
+|---|---|---|---|
+| `local` | nothing (a GPU makes it fast) | `WHISPER_MODEL`, default `small`; `large-v3` for best accuracy | segments + words |
+| `gemini` | `GEMINI_API_KEY`; no GPU | `GEMINI_TRANSCRIBE_MODEL`, default `GEMINI_MODEL` (`gemini-3.8-flash`) | segments (approximate, repaired) |
+| `openai` | `OPENAI_API_KEY` | `OPENAI_MODEL`, default `whisper-1` | segments + words |
+
+`transcript.json` records `engine` and `model`, and `source.engine` gives both
+(`faster-whisper:large-v3`, `gemini:gemini-3.8-flash`, `openai:whisper-1`).
+
+On the 77 s Telugu Short with background music (audio path forced), Gemini's text matched the
+video's own Telugu captions on 84% of words and covered the whole clip; local `large-v3` matched
+16% and missed the first 8 s. Gemini took 68 s, `large-v3` on a laptop GPU 78 s.
+
+- **gemini:** each ~10-minute chunk is sent as a ~5 MB MP3 with a JSON schema for the reply. The
+  prompt asks for the spoken language and script (never a translation). Gemini's timestamps are
+  approximate, so the tool sorts them, keeps them inside the chunk and removes overlaps; it never
+  changes the text. No word timings.
+- **openai:** only models that return timestamps can make subtitles: `whisper-1` (segment and word
+  timestamps) or `gpt-4o-transcribe-diarize` (segments). Text-only models such as `gpt-transcribe`
+  are refused with a clear message. OpenAI has announced both timestamp models shut down on
+  2027-02-26; when a successor with timestamps exists, set `OPENAI_MODEL`.
+- An engine without its key is disabled on the page, and the API answers `400 engine_unavailable`
+  before anything is queued.
+
 ## Translation
 
 Pick up to 5 languages when you submit (`target_languages`), or translate a finished transcript
@@ -146,7 +176,7 @@ python -m transcribe "https://youtu.be/VIDEO_ID" --engine local --model small --
 Outputs land in `out/<video_id>/`: `transcript.txt`, `transcript_timestamped.txt`,
 `transcript.srt`, `transcript.vtt`, `transcript.json`.
 
-Options: `--source-mode auto|audio_only|prefer_audio_over_auto`, `--no-punctuate`,
+Options: `--engine local|gemini|openai`, `--source-mode auto|audio_only|prefer_audio_over_auto`, `--no-punctuate`,
 `--keep-sound-labels`, `--model large-v3` for best audio accuracy (strongly recommended for Telugu, Hindi and other
 non-English audio: `small` produced unusable Telugu in testing; it needs ~3 GB of GPU memory), `--language en|hi|te|es|…` (default `auto`),
 `--log-level INFO` for JSON logs on stderr. All settings are in [.env.example](.env.example).
@@ -173,7 +203,7 @@ curl -X DELETE http://127.0.0.1:8000/api/jobs/JOB_ID # delete the job and its fi
 ```
 
 Request body: `url` (required), `language` (`auto` or an ISO code such as `en`, `hi`, `te`),
-`engine` (`local`; `gemini` and `openai` arrive later), `source_mode` (see above, default `auto`),
+`engine` (`local`, `gemini` or `openai`, see [Engines](#engines)), `source_mode` (see above, default `auto`),
 `punctuate` (default `true`), `keep_sound_labels` (keep `[Music]`-style labels, default `false`),
 `target_languages` (up to 5 codes, see [Translation](#translation)).
 
