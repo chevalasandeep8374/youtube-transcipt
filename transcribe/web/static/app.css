@@ -1,0 +1,80 @@
+/* Styles for elements the script creates, plus a few states Tailwind utilities can't express cleanly.
+   Unlayered CSS wins over Tailwind's layered utilities, so these never fight inline classes. */
+
+[hidden] { display: none !important; }
+
+/* "Translate to" chips */
+.chip span {
+  display: inline-block; cursor: pointer; user-select: none;
+  border: 1px solid #d4d4d8; border-radius: 9999px; padding: .3rem .85rem; font-size: .875rem;
+}
+.dark .chip span { border-color: #3f3f46; }
+.chip input:checked + span { background: #0d9488; border-color: #0d9488; color: #fff; }
+.chip input:focus-visible + span { outline: 2px solid #0d9488; outline-offset: 2px; }
+.chip input:disabled + span { opacity: .4; cursor: not-allowed; }
+
+/* Badges */
+.badge {
+  display: inline-flex; align-items: center; gap: .25rem; border-radius: 9999px;
+  padding: .125rem .6rem; font-size: .75rem; font-weight: 500; background: #f4f4f5; color: #3f3f46;
+}
+.dark .badge { background: #27272a; color: #d4d4d8; }
+.badge[data-kind="creator_captions"] { background: #ccfbf1; color: #115e59; }
+.badge[data-kind="auto_captions"] { background: #fef3c7; color: #92400e; }
+.badge[data-kind="audio_transcription"] { background: #e0f2fe; color: #075985; }
+.dark .badge[data-kind="creator_captions"] { background: #134e4a; color: #99f6e4; }
+.dark .badge[data-kind="auto_captions"] { background: #451a03; color: #fcd34d; }
+.dark .badge[data-kind="audio_transcription"] { background: #0c4a6e; color: #bae6fd; }
+.badge[data-status="failed"] { background: #fee2e2; color: #991b1b; }
+.dark .badge[data-status="failed"] { background: #450a0a; color: #fca5a5; }
+.badge[data-status="running"], .badge[data-status="queued"], .badge[data-status="pending"] { background: #e0f2fe; color: #075985; }
+.dark .badge[data-status="running"], .dark .badge[data-status="queued"], .dark .badge[data-status="pending"] { background: #0c4a6e; color: #bae6fd; }
+
+/* Progress steps */
+.step { display: flex; align-items: center; gap: .5rem; color: #71717a; }
+.step::before {
+  content: ""; flex: none; width: .65rem; height: .65rem; border-radius: 9999px; border: 2px solid #d4d4d8;
+}
+.dark .step::before { border-color: #52525b; }
+.step[data-state="done"] { color: #3f3f46; }
+.dark .step[data-state="done"] { color: #d4d4d8; }
+.step[data-state="done"]::before { background: #0d9488; border-color: #0d9488; }
+.step[data-state="current"] { color: inherit; font-weight: 600; }
+.step[data-state="current"]::before { border-color: #0d9488; animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { background: #5eead4; } }
+@media (prefers-reduced-motion: reduce) { .step[data-state="current"]::before { animation: none; background: #5eead4; } }
+
+/* View toggle */
+.view-btn[aria-pressed="true"] { background: #0d9488; color: #fff; }
+.view-btn:disabled { opacity: .45; cursor: not-allowed; }
+
+/* Download buttons */
+.dl {
+  display: inline-block; border: 1px solid #d4d4d8; border-radius: .5rem; padding: .35rem .75rem;
+  font-size: .875rem; font-weight: 500;
+}
+.dl:hover { background: #f4f4f5; }
+.dark .dl { border-color: #3f3f46; }
+.dark .dl:hover { background: #27272a; }
+
+/* Transcript rows */
+.seg { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); gap: .75rem; padding: .6rem .5rem; scroll-margin: 9rem; }
+.seg.side { grid-template-columns: 4.5rem minmax(0, 1fr) minmax(0, 1fr); }
+.seg.active { background: rgba(13, 148, 136, .10); box-shadow: inset 3px 0 0 #0d9488; }
+.seg .ts {
+  align-self: start; font-variant-numeric: tabular-nums; font-size: .8125rem; color: #0f766e;
+  border-radius: .25rem; padding: .05rem .25rem; text-align: left;
+}
+.dark .seg .ts { color: #5eead4; }
+.seg .ts:hover { background: rgba(13, 148, 136, .15); }
+.seg .text { line-height: 1.65; overflow-wrap: anywhere; }
+.seg .text + .text { border-left: 1px solid #e4e4e7; padding-left: .75rem; }
+.dark .seg .text + .text { border-color: #3f3f46; }
+@media (max-width: 640px) {
+  .seg.side { grid-template-columns: 3.75rem minmax(0, 1fr); }
+  .seg.side .text + .text { grid-column: 2; border-left: 0; padding-left: 0; color: #52525b; }
+  .dark .seg.side .text + .text { color: #a1a1aa; }
+  #side-headers { display: none !important; }  /* columns are stacked, so the headers would mislead */
+}
+mark { background: #fde68a; color: inherit; border-radius: 2px; padding: 0 1px; }
+.dark mark { background: #854d0e; }

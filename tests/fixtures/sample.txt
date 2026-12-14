@@ -1,0 +1,1 @@
+This is a short test of the transcription tool. The quick brown fox jumps over the lazy dog.

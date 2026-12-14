@@ -1,0 +1,17 @@
+{
+  "wireMagic": "pb3",
+  "events": [
+    {"tStartMs": 0, "dDurationMs": 12000, "id": 1, "wpWinPosId": 1, "wsWinStyleId": 1},
+    {"tStartMs": 0, "dDurationMs": 4000, "wWinId": 1, "segs": [
+      {"utf8": "so", "acAsrConf": 0}, {"utf8": " today", "tOffsetMs": 400}, {"utf8": " we", "tOffsetMs": 800}, {"utf8": " are", "tOffsetMs": 1000}]},
+    {"tStartMs": 2000, "dDurationMs": 2000, "wWinId": 1, "aAppend": 1, "segs": [{"utf8": "\n"}]},
+    {"tStartMs": 2000, "dDurationMs": 4000, "wWinId": 1, "segs": [
+      {"utf8": "so today we are"}, {"utf8": " going", "tOffsetMs": 600}, {"utf8": " to", "tOffsetMs": 900}, {"utf8": " talk", "tOffsetMs": 1100}]},
+    {"tStartMs": 4000, "dDurationMs": 2500, "wWinId": 1, "segs": [
+      {"utf8": "going to talk"}, {"utf8": " about", "tOffsetMs": 500}, {"utf8": " bread", "tOffsetMs": 900}]},
+    {"tStartMs": 9000, "dDurationMs": 3000, "wWinId": 1, "segs": [
+      {"utf8": "it"}, {"utf8": " is", "tOffsetMs": 300}, {"utf8": " really", "tOffsetMs": 600}, {"utf8": " easy", "tOffsetMs": 900}]},
+    {"tStartMs": 10500, "dDurationMs": 2500, "wWinId": 1, "segs": [
+      {"utf8": "really easy"}, {"utf8": " to", "tOffsetMs": 700}, {"utf8": " make", "tOffsetMs": 900}]}
+  ]
+}

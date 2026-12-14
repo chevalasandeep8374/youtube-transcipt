@@ -1,0 +1,208 @@
+# Transcribe
+
+Paste a YouTube link, get an accurate transcript with timestamps.
+
+> **Use policy:** Only transcribe videos you own or have permission to use.
+
+Status: web page, HTTP API and command line; transcript-first; translation into up to 5 languages.
+Gemini/OpenAI transcription engines, Docker setup and the accuracy table come in later phases.
+
+## Web page
+
+```bash
+pip install -e ".[dev]"
+python -m transcribe.server --port 8000      # then open http://127.0.0.1:8000
+```
+
+Paste a link, tick "I own this video or have permission to transcribe it", and optionally pick
+languages under **Translate to**. The job page shows the video's thumbnail and each step as it runs.
+When it's done you get:
+
+- the embedded player: click any timestamp to jump there; the line being spoken is highlighted
+  and kept in view ("Follow along");
+- search with highlighted matches, **Copy all**, and downloads (TXT, TXT with times, SRT, VTT,
+  JSON) in the language you are viewing;
+- a language switcher and a **Side by side** view (original next to a translation, same
+  timestamps); the URL keeps your choice, e.g. `/jobs/<id>#lang=hi&view=side`;
+- **Translate to another language** for a finished transcript, without transcribing again.
+
+The home page lists recent jobs (shared by everyone using this server: there are no accounts), and
+there's a dark mode. The page loads Tailwind and the YouTube player from their CDNs, so it needs
+internet access for styling and playback; everything else is served locally.
+
+## How it works: transcript first
+
+If YouTube already has a usable transcript, you get it in seconds. Only when it doesn't does the
+tool download the audio and transcribe it.
+
+```mermaid
+flowchart TD
+    A[Paste link] --> B[validate_url]
+    B --> C[fetch_metadata<br/>title, channel, duration, caption tracks]
+    C --> D{find_transcript}
+    D -- "creator captions<br/>or auto-captions" --> E[download caption track<br/>json3, else vtt]
+    E --> F[normalize_captions<br/>strip tags and sound labels,<br/>remove rolling duplicates,<br/>sentence-sized segments]
+    F --> G{auto-captions<br/>without punctuation?}
+    G -- "yes, and GEMINI_API_KEY set" --> H[punctuate with Gemini<br/>words verified unchanged]
+    G -- no --> S
+    H --> S[save outputs<br/>txt, srt, vtt, json]
+    D -- "none usable" --> I[extract_audio<br/>16 kHz mono WAV]
+    I --> J[chunk at silences]
+    J --> K[transcribe<br/>faster-whisper]
+    K --> L[merge chunks]
+    L --> S
+    S --> T{target languages?}
+    T -- yes --> U[translate<br/>Gemini, up to 3 languages at once,<br/>same timestamps] --> V[save transcript.LANG.srt, .vtt, .txt]
+```
+
+**Which transcript is used** (`source_mode: auto`, the default), in priority order:
+
+1. Captions uploaded by the creator, in the requested language (or the video's own language for `auto`).
+2. Creator captions in any other language (recorded as `needs_translation`).
+3. YouTube's auto-generated captions in the video's original language.
+4. Nothing usable: download the audio and transcribe it.
+
+YouTube's machine-translated captions are never used as the source.
+
+| `source_mode` | Creator captions | Auto-captions | Otherwise |
+|---|---|---|---|
+| `auto` (default) | used | used | audio |
+| `audio_only` | ignored | ignored | audio, always |
+| `prefer_audio_over_auto` | used | ignored | audio |
+
+A job never fails for lack of a transcript: if none exists, can't be downloaded, or is empty, the
+audio is transcribed instead.
+
+**Auto-captions or audio?** Auto-captions take seconds and need no GPU. They are often good:
+on a 77 s Telugu Short with background music they were far better than Whisper `large-v3`, and
+already punctuated. They can be weaker on accented speech, technical vocabulary or poor audio, and
+some languages come without punctuation. Use `prefer_audio_over_auto` when you need the most
+accurate words and have the GPU time.
+
+**Punctuation.** For auto-captions that lack punctuation, the tool can add punctuation and
+capitalization with Gemini (`punctuate: true`, the default; needs `GEMINI_API_KEY`). The model may
+not change words: every chunk is checked (lowercased, punctuation stripped) and any chunk whose
+words changed is kept as it was. Timestamps are never changed. Captions that already have
+punctuation skip this step. Without a key, auto-captions are used unpunctuated.
+
+Every output records its source in `transcript.json`:
+
+```json
+"source": {"type": "auto_captions", "language": "te", "engine": "youtube",
+           "punctuated_by_llm": false, "needs_translation": false}
+```
+
+`type` is `creator_captions`, `auto_captions` or `audio_transcription`; `engine` is `youtube` or
+`faster-whisper:<model>`. The job status shows the same as a `source.label`: "Creator captions",
+"YouTube auto-captions" or "Transcribed from audio".
+
+## Translation
+
+Pick up to 5 languages when you submit (`target_languages`), or translate a finished transcript
+later. Translation reuses the transcript: nothing is downloaded or transcribed again.
+
+- **Engine:** `TRANSLATOR=gemini` (default; needs `GEMINI_API_KEY`, model from `GEMINI_MODEL`) or
+  `TRANSLATOR=local` for offline [Argos Translate](https://github.com/argosopentech/argos-translate)
+  (`pip install -e ".[argos]"`; downloads language models on first use; lower quality, and some
+  languages, including Telugu, have no Argos model). Without a working translator, requests that
+  ask for translation get `400 translation_unavailable` and the page says why.
+- **How:** segments go to the model in chunks of ~40 lines (or ~2,500 words) as `{id, text}`
+  pairs. The answer must have the same ids and no empty lines, or the chunk is retried once and
+  then translated line by line. The last 3 lines of the previous chunk are sent as read-only
+  context. The prompt asks for natural phrasing, keeps names, brands and numbers, and keeps each
+  line's meaning in that line, so **timestamps are copied exactly** from the original.
+- **Limits:** up to 5 languages per request; 3 languages run at once (`TRANSLATE_CONCURRENCY`);
+  rate-limit errors back off and retry. A language equal to the transcript's own is skipped.
+  One language failing doesn't fail the job or the other languages.
+- **Outputs:** `transcript.<lang>.txt`, `transcript_timestamped.<lang>.txt`,
+  `transcript.<lang>.srt`, `transcript.<lang>.vtt`, plus a `translations` object in
+  `transcript.json`.
+
+```bash
+# translate while transcribing
+curl -X POST http://127.0.0.1:8000/api/jobs -H "Content-Type: application/json" \
+     -d '{"url": "https://youtu.be/VIDEO_ID", "target_languages": ["en", "hi"]}'
+
+# translate a finished job later: 202 {"queued": ["te"], "skipped": [...]}
+curl -X POST http://127.0.0.1:8000/api/jobs/JOB_ID/translate -H "Content-Type: application/json" \
+     -d '{"target_languages": ["te"]}'
+
+# download a translation: add lang=<code> (omit it, or use the original's code, for the original)
+curl -OJ "http://127.0.0.1:8000/api/jobs/JOB_ID/transcript?format=srt&lang=hi"
+```
+
+The job status has `translations` (per language: `pending`, `running`, `done`, `failed` with an
+`error`, or `skipped`) and `languages` (what you can download: the original first). A language that
+isn't translated yet answers `404 not_translated`.
+
+## Quick start (CLI)
+
+```bash
+python -m venv .venv && .venv/Scripts/activate        # macOS/Linux: source .venv/bin/activate
+pip install -e ".[dev]"                                # add ,gpu for NVIDIA GPU support
+python -m transcribe "https://youtu.be/VIDEO_ID" --engine local --model small --out ./out
+```
+
+Outputs land in `out/<video_id>/`: `transcript.txt`, `transcript_timestamped.txt`,
+`transcript.srt`, `transcript.vtt`, `transcript.json`.
+
+Options: `--source-mode auto|audio_only|prefer_audio_over_auto`, `--no-punctuate`,
+`--keep-sound-labels`, `--model large-v3` for best audio accuracy (strongly recommended for Telugu, Hindi and other
+non-English audio: `small` produced unusable Telugu in testing; it needs ~3 GB of GPU memory), `--language en|hi|te|es|…` (default `auto`),
+`--log-level INFO` for JSON logs on stderr. All settings are in [.env.example](.env.example).
+
+## HTTP API
+
+```bash
+python -m transcribe.server --port 8000          # JSON logs on stderr; docs at http://127.0.0.1:8000/docs
+```
+
+```bash
+# Submit: returns 202 {"job_id": "..."}
+curl -X POST http://127.0.0.1:8000/api/jobs -H "Content-Type: application/json" \
+     -d '{"url": "https://youtu.be/VIDEO_ID", "language": "auto"}'
+
+# Poll every 2 s: status queued|running|done|failed, step, progress (0-100), detail ("3/7"), error, metadata
+curl http://127.0.0.1:8000/api/jobs/JOB_ID
+
+# Download: format = txt | timestamped | srt | vtt | json
+curl -OJ "http://127.0.0.1:8000/api/jobs/JOB_ID/transcript?format=srt"
+
+curl http://127.0.0.1:8000/api/jobs                  # last 20 jobs
+curl -X DELETE http://127.0.0.1:8000/api/jobs/JOB_ID # delete the job and its files (stops it if running)
+```
+
+Request body: `url` (required), `language` (`auto` or an ISO code such as `en`, `hi`, `te`),
+`engine` (`local`; `gemini` and `openai` arrive later), `source_mode` (see above, default `auto`),
+`punctuate` (default `true`), `keep_sound_labels` (keep `[Music]`-style labels, default `false`),
+`target_languages` (up to 5 codes, see [Translation](#translation)).
+
+Errors are `{"error": {"code": "...", "message": "..."}}` with a message you can show users:
+400 for bad links (`invalid_url`, `unsupported_url`) and `translation_unavailable`, 404 `not_found`
+and `not_translated`, 409 `not_ready`,
+422 `invalid_request`, 429 `rate_limited` (with `Retry-After`). A failed job reports its own
+`error_code`: `bot_check`, `private_video`, `age_restricted`, `region_blocked`,
+`video_unavailable`, `live_stream`, `too_long`, `network`, `extraction_failed`, `internal`, …
+
+Limits (all configurable): 2 jobs run at once, others queue; 10 jobs per IP per hour; videos up to 3 hours.
+Jobs and transcripts live in `data/` (`jobs.db`, `jobs/<id>/`). A restart fails jobs that were
+running and resumes queued ones.
+
+## When extraction breaks
+
+YouTube changes often. First fix: `pip install -U yt-dlp`.
+
+yt-dlp now needs a JavaScript runtime for full YouTube support. Install [Deno](https://deno.com)
+(`winget install DenoLand.Deno`, `brew install deno`, or `curl -fsSL https://deno.land/install.sh | sh`);
+without it yt-dlp warns that "some formats may be missing" and extraction may fail on some videos.
+
+YouTube often blocks downloads from cloud server IPs ("Sign in to confirm you're not a bot"). The
+tool works most reliably run on your own computer. If you must run it on a server, export cookies
+from a signed-in browser and set `YTDLP_COOKIES_FILE=/path/to/cookies.txt`.
+
+## Tests
+
+```bash
+pytest                    # offline: fake downloader and engine, real FFmpeg
+pytest -m integration     # also runs real Whisper on the fixture (needs the model cached in data/models)
+```

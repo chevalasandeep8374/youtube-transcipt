@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "transcribe"
+version = "0.1.0"
+description = "Paste a YouTube link, get an accurate transcript with timestamps."
+requires-python = ">=3.12"
+dependencies = [
+    # YouTube changes often: if extraction breaks, run `pip install -U yt-dlp` first.
+    "yt-dlp==2026.12.12",
+    "faster-whisper==1.2.1",
+    "pydantic>=2.10,<3",
+    "pydantic-settings>=2.6,<3",
+    # Fallback FFmpeg binary when none is on PATH (Docker installs the system one).
+    "imageio-ffmpeg>=0.6",
+    "numpy>=1.26",
+    "fastapi>=0.115,<1",
+    "uvicorn[standard]>=0.30",
+    "google-genai>=1.0",
+    "tenacity>=8",
+    "jinja2>=3.1",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx>=0.27"]
+# NVIDIA libraries CTranslate2 needs for GPU inference on Windows/Linux without a system CUDA install.
+gpu = ["nvidia-cublas-cu12", "nvidia-cudnn-cu12>=9,<10"]
+# Offline translator (TRANSLATOR=local). Large: pulls in PyTorch via stanza.
+argos = ["argostranslate>=1.9"]
+
+[tool.setuptools.packages.find]
+include = ["transcribe*"]
+
+[tool.setuptools.package-data]
+"transcribe.web" = ["templates/*.html", "static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not integration'"
+markers = [
+    "integration: needs a cached Whisper model (run with -m integration); never uses the network",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"

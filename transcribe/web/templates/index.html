@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="mx-auto max-w-2xl">
+  <h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">Paste a YouTube link, get a transcript.</h1>
+  <p class="mt-2 text-zinc-600 dark:text-zinc-400">
+    Uses the video's own transcript when it has one, otherwise transcribes the audio. Timestamps link to the video.
+  </p>
+
+  <form id="job-form" class="mt-6 space-y-5 rounded-xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900" novalidate>
+    <div>
+      <label for="url" class="block text-sm font-medium">YouTube link</label>
+      <input id="url" name="url" type="text" inputmode="url" autocomplete="off" required autofocus
+             placeholder="https://www.youtube.com/watch?v=…"
+             class="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2.5 text-base outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/30 dark:border-zinc-700 dark:bg-zinc-950">
+      <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Videos, Shorts, youtu.be and music.youtube.com links. Up to 3 hours.</p>
+    </div>
+
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div>
+        <label for="language" class="block text-sm font-medium">Spoken language</label>
+        <select id="language" name="language"
+                class="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950">
+          <option value="auto">Detect automatically</option>
+          {% for lang in config.languages %}<option value="{{ lang.code }}">{{ lang.name }}</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="engine" class="block text-sm font-medium">Engine (when there's no transcript)</label>
+        <select id="engine" name="engine"
+                class="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950">
+          {% for e in config.engines %}<option value="{{ e.id }}" {% if e.id == config.default_engine %}selected{% endif %}>{{ e.name }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+
+    <fieldset>
+      <legend class="text-sm font-medium">Translate to <span class="font-normal text-zinc-500 dark:text-zinc-400">(optional, up to {{ config.max_targets }})</span></legend>
+      {% if config.translation.available %}
+      <div id="targets" class="mt-2 flex flex-wrap gap-2">
+        {% for lang in config.languages[:config.common_targets|length] %}
+        <label class="chip">
+          <input type="checkbox" name="target" value="{{ lang.code }}" class="sr-only peer">
+          <span class="peer-checked:border-teal-600 peer-checked:bg-teal-600 peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-teal-600/40">{{ lang.name }}</span>
+        </label>
+        {% endfor %}
+      </div>
+      <p id="targets-hint" class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">More languages are available on the result page. Timestamps stay the same.</p>
+      {% else %}
+      <p class="mt-1 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
+        Translation is off: {{ config.translation.reason }}
+      </p>
+      {% endif %}
+    </fieldset>
+
+    <details class="group rounded-lg border border-zinc-200 px-3 py-2 dark:border-zinc-800">
+      <summary class="cursor-pointer select-none text-sm font-medium">More options</summary>
+      <div class="mt-3 space-y-3 pb-1 text-sm">
+        <div>
+          <label for="source_mode" class="block font-medium">Where the text comes from</label>
+          <select id="source_mode" name="source_mode"
+                  class="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950">
+            <option value="auto">The video's transcript if it has one, otherwise the audio (fastest)</option>
+            <option value="prefer_audio_over_auto">Creator captions, otherwise the audio (skip YouTube auto-captions)</option>
+            <option value="audio_only">Always transcribe the audio</option>
+          </select>
+        </div>
+        <label class="flex items-start gap-2">
+          <input type="checkbox" name="punctuate" checked class="mt-0.5 accent-teal-600">
+          <span>Add punctuation to YouTube auto-captions <span class="text-zinc-500 dark:text-zinc-400">(needs a Gemini key)</span></span>
+        </label>
+        <label class="flex items-start gap-2">
+          <input type="checkbox" name="keep_sound_labels" class="mt-0.5 accent-teal-600">
+          <span>Keep sound labels such as [Music] and [Applause]</span>
+        </label>
+      </div>
+    </details>
+
+    <label class="flex items-start gap-2 text-sm">
+      <input id="permission" type="checkbox" name="permission" required class="mt-0.5 h-4 w-4 accent-teal-600">
+      <span>{{ permission_label }}</span>
+    </label>
+
+    <div id="form-error" role="alert" class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800 dark:bg-red-950/50 dark:text-red-200" hidden></div>
+
+    <button id="submit" type="submit"
+            class="w-full rounded-lg bg-teal-600 px-4 py-2.5 font-medium text-white hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto">
+      Transcribe
+    </button>
+  </form>
+</section>
+
+<section class="mx-auto mt-10 max-w-2xl" aria-labelledby="history-title">
+  <div class="flex items-baseline justify-between">
+    <h2 id="history-title" class="text-lg font-semibold">Recent</h2>
+    <span class="text-xs text-zinc-500 dark:text-zinc-400">Stored on this server</span>
+  </div>
+  <ul id="history" class="mt-3 space-y-2"></ul>
+  <p id="history-empty" class="mt-3 text-sm text-zinc-500 dark:text-zinc-400" hidden>Nothing yet. Your transcripts will show up here.</p>
+</section>
+{% endblock %}
+{% block scripts %}<script>Transcribe.initHome();</script>{% endblock %}
