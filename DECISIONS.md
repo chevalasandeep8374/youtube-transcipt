@@ -242,3 +242,36 @@ Recorded so Phase 5 has a starting point. Measured on an RTX 4050 Laptop GPU (6 
     Gemini took 68 s for 76 s of audio in testing.
 76. **OpenAI not verified live:** no `OPENAI_API_KEY` was available, so the openai engine is tested
     offline only (fake client covering verbose_json, diarized_json, word attachment, errors).
+
+## Phase 5: accuracy evals and Docker
+
+77. **References are plain text** (`evals/refs/<name>.txt`): `# key: value` headers (`url` or
+    `audio`, `language`, `checked`), then the words. Anything in `[brackets]`/`(parentheses)` is
+    ignored when scoring, so drafts keep a `[hh:mm:ss]` stamp per line to find it in the video.
+78. **Scoring normalizes formatting, not words:** NFKC, case-folded, punctuation and symbols removed,
+    apostrophes and zero-width joiners dropped, combining marks (Telugu/Hindi vowel signs) kept.
+    Numbers are not rewritten: the reference writes them as spoken and engines are judged on it.
+79. **CER is reported next to WER.** In Telugu and Hindi one spelling difference in a long
+    agglutinated word, or an English loanword written another way, costs a whole word; CER shows
+    how close the text really is.
+80. **WER is pooled over all references** (total errors / total reference words), so a long video
+    weighs more than a short one.
+81. **Speed excludes model loading and the download:** seconds of transcription (including chunking
+    and, for API engines, the upload) per minute of audio. Audio is cached in `evals/.cache/`.
+82. **Evals auto-detect the language**, as the app does by default; a wrong guess is an error the
+    user would see.
+83. **`draft` starts a reference from captions and never overwrites one** (without `--force`).
+    Unchecked references are named in the report, which says the numbers measure agreement with a
+    draft until a person checks them.
+84. **One draft reference ships, not three hand-checked ones.** Hand-checking means listening to
+    the audio, and references must come from videos the user owns or may use. The tool and format
+    are ready; the user supplies and checks the references.
+85. **`yt-dlp[default]`** instead of bare `yt-dlp`, same pinned version: it adds `yt-dlp-ejs`, which
+    yt-dlp runs with Deno to solve YouTube's JavaScript challenges. The first fix stays
+    `pip install -U "yt-dlp[default]"`.
+86. **Docker image is CPU-only** (`python:3.12-slim`, Debian's FFmpeg, Deno `2.9.9` copied from the
+    official image, non-root user). Data, jobs and Whisper models live in the `/data` volume so
+    models download once. For a GPU, run locally.
+87. **Compose publishes the port on 127.0.0.1 only:** the app has no accounts, and YouTube blocks
+    many server IPs anyway. `.env` is read if present; the cookies file is an optional read-only
+    mount.

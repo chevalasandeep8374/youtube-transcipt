@@ -75,7 +75,7 @@ class NetworkError(TranscribeError):
 class ExtractionError(TranscribeError):
     code = "extraction_failed"
     default_message = (
-        "Couldn't download the audio. YouTube changes often: try `pip install -U yt-dlp` first."
+        "Couldn't download the audio. YouTube changes often: try `pip install -U 'yt-dlp[default]'` first."
     )
 
 

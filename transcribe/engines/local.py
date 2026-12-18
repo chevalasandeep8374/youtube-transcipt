@@ -103,6 +103,10 @@ class LocalWhisperTranscriber:
             raise EngineError(f"Couldn't load the Whisper model {self.model!r}.", detail=repr(exc)) from exc
         self.device = device
 
+    def load(self) -> None:
+        """Load the model now instead of on the first transcribe (evals time inference only)."""
+        self._ensure_loaded()
+
     def _ensure_loaded(self) -> None:
         with self._lock:
             if self._whisper is None:

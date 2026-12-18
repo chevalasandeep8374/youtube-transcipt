@@ -9,3 +9,4 @@ dist/
 data/
 out/
 cookies*.txt
+evals/.cache/

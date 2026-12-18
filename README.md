@@ -5,7 +5,7 @@ Paste a YouTube link, get an accurate transcript with timestamps.
 > **Use policy:** Only transcribe videos you own or have permission to use.
 
 Status: web page, HTTP API and command line; transcript-first; three transcription engines;
-translation into up to 5 languages. Docker setup and the accuracy table come in Phase 5.
+translation into up to 5 languages; Docker; an accuracy eval (`evals/wer.py`).
 
 ## Web page
 
@@ -111,9 +111,8 @@ per job (`engine` in the API, the Engine menu on the page, `--engine` in the CLI
 `transcript.json` records `engine` and `model`, and `source.engine` gives both
 (`faster-whisper:large-v3`, `gemini:gemini-3.8-flash`, `openai:whisper-1`).
 
-On the 77 s Telugu Short with background music (audio path forced), Gemini's text matched the
-video's own Telugu captions on 84% of words and covered the whole clip; local `large-v3` matched
-16% and missed the first 8 s. Gemini took 68 s, `large-v3` on a laptop GPU 78 s.
+Which engine is most accurate depends on the language: see [Accuracy](#accuracy). For Telugu,
+Gemini is far ahead of every Whisper size.
 
 - **gemini:** each ~10-minute chunk is sent as a ~5 MB MP3 with a JSON schema for the reply. The
   prompt asks for the spoken language and script (never a translation). Gemini's timestamps are
@@ -218,11 +217,68 @@ Limits (all configurable): 2 jobs run at once, others queue; 10 jobs per IP per 
 Jobs and transcripts live in `data/` (`jobs.db`, `jobs/<id>/`). A restart fails jobs that were
 running and resumes queued ones.
 
+## Accuracy
+
+`evals/wer.py` transcribes reference videos with every engine (and every Whisper size) and scores
+the text with [jiwer](https://github.com/jitsi/jiwer):
+
+```bash
+pip install -e ".[eval]"
+python evals/wer.py                                        # all references, every engine with a key
+python evals/wer.py --engines local --whisper-models small,large-v3
+python evals/wer.py draft "https://www.youtube.com/watch?v=…" --name my-talk   # start a reference
+```
+
+References are text files in [`evals/refs/`](evals/refs/README.md). `draft` starts one from the
+video's captions; a person then listens, corrects every line and marks it `# checked: yes`.
+Case, punctuation and `[sound labels]` are ignored. CER (character error rate) is shown too,
+because in Telugu or Hindi one spelling variant costs a whole long word in WER.
+
+Results so far, one reference: the 76 s Telugu Short with background music (laptop with an NVIDIA
+GPU, language auto-detected, December 2026):
+
+| Engine | Model | Runs on | WER | CER | s per audio min |
+|--------|-------|---------|----:|----:|----------------:|
+| local | tiny | cuda | 100.0% | 88.4% | 20.0 |
+| local | base | cuda | 100.0% | 92.3% | 65.5 |
+| local | small | cuda | 100.0% | 88.0% | 94.4 |
+| local | medium | cuda | 100.0% | 98.3% | 110.3 |
+| local | large-v3 | cuda | 93.9% | 71.0% | 50.7 |
+| gemini | gemini-3.8-flash | api | 27.2% | 8.2% | 51.4 |
+
+Read these with care:
+
+- **The reference is a draft, not hand-checked.** It comes from YouTube's automatic captions, so
+  the numbers measure agreement with YouTube's own speech recognition. Many of Gemini's
+  "errors" are spelling variants (తెలీదు / తెలియదు), which is why its CER is much lower.
+- **Whisper fails on this clip below `large-v3`:** base, small and medium write other scripts
+  (Tamil, Gurmukhi, Korean) or repeat themselves, which also makes them slow; tiny writes Telugu
+  in Latin letters. `large-v3` writes Telugu but loses most words under the music.
+- **One clip in one language** says nothing about English, where Whisper is much stronger. The
+  brief asks for three hand-checked references; add yours (videos you own or may use) and re-run.
+- OpenAI wasn't run: no `OPENAI_API_KEY`.
+
+## Docker
+
+```bash
+cp .env.example .env            # add GEMINI_API_KEY / OPENAI_API_KEY if you use them
+docker compose up --build       # then open http://127.0.0.1:8000
+```
+
+The image has Python 3.12, FFmpeg and Deno, runs as a non-root user and serves the page and API on
+port 8000, published on `127.0.0.1` only (the app has no logins). Jobs, outputs and downloaded
+Whisper models live in the `transcribe-data` volume, so models download once. It is CPU-only: the
+local engine works but is slow, so for long videos use `gemini`/`openai` or run locally with a GPU.
+YouTube blocks many cloud IPs; see below for cookies (`YTDLP_COOKIES_FILE`, commented in
+`compose.yaml`).
+
 ## When extraction breaks
 
-YouTube changes often. First fix: `pip install -U yt-dlp`.
+YouTube changes often. First fix: `pip install -U "yt-dlp[default]"`. In Docker the version is
+pinned: raise the `yt-dlp` version in `pyproject.toml`, then `docker compose up --build`.
 
-yt-dlp now needs a JavaScript runtime for full YouTube support. Install [Deno](https://deno.com)
+yt-dlp now needs a JavaScript runtime for full YouTube support (the Docker image includes it).
+Install [Deno](https://deno.com)
 (`winget install DenoLand.Deno`, `brew install deno`, or `curl -fsSL https://deno.land/install.sh | sh`);
 without it yt-dlp warns that "some formats may be missing" and extraction may fail on some videos.
 

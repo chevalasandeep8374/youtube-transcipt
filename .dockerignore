@@ -1,0 +1,14 @@
+# Only pyproject.toml, README.md and transcribe/ are copied; keep secrets and bulky folders out of the build context.
+.env
+cookies*.txt
+.git
+.venv
+.vscode
+.pytest_cache
+**/__pycache__
+*.egg-info
+data
+out
+evals
+tests
+scripts

@@ -1,0 +1,25 @@
+# docker compose up --build    →    http://127.0.0.1:8000
+#
+# Settings and API keys come from .env (copy .env.example). The port is bound to this computer only:
+# the app has no accounts or login, so don't expose it to a network you don't trust.
+
+services:
+  transcribe:
+    build: .
+    image: transcribe:local
+    ports:
+      - "127.0.0.1:8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATA_DIR: /data
+      # Uncomment with the cookies volume below if YouTube asks you to sign in.
+      # YTDLP_COOKIES_FILE: /run/secrets/cookies.txt
+    volumes:
+      - transcribe-data:/data
+      # - ./cookies.txt:/run/secrets/cookies.txt:ro
+    restart: unless-stopped
+
+volumes:
+  transcribe-data:
