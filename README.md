@@ -15,7 +15,10 @@ python -m transcribe.server --port 8000      # then open http://127.0.0.1:8000
 ```
 
 Paste a link, tick "I own this video or have permission to transcribe it", and optionally pick
-languages under **Translate to**. The job page shows the video's thumbnail and each step as it runs.
+languages under **Translate to**. While the job runs, its page shows a picture of the stage it is
+in (reading captions, downloading audio with real MB and speed, converting, transcribing part by
+part, cleaning up, translating, saving), a step bar for the path it takes, the elapsed time and,
+when there is a real estimate, the time left. If it fails, **Try again** reruns it as a new job.
 When it's done you get:
 
 - the embedded player: click any timestamp to jump there; the line being spoken is highlighted

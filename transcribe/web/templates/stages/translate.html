@@ -1,0 +1,8 @@
+{# translating: text lines with the target languages taking turns #}
+{% from "stages/_thumb.html" import lines %}
+<div class="stage stage-translate" data-stage="translate" hidden>
+  <div class="split">
+    {{ lines([88, 66, 80, 54], "swap") }}
+    <div id="tr-chips" class="lang-chips" aria-hidden="true"></div>
+  </div>
+</div>

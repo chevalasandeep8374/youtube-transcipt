@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -93,10 +95,40 @@ def test_job_page_renders_for_existing_job(client: TestClient) -> None:
     assert r.status_code == 200
     html = r.text
     assert 'data-job-id="abc123"' in html
-    for element in ("player", "segments", "search", "copy", "lang-select", "downloads", "translate-button", "steps"):
+    for element in ("player", "segments", "search", "copy", "lang-select", "downloads", "translate-button"):
         assert f'id="{element}"' in html, element
     assert 'data-view="side"' in html
     assert USE_POLICY in html
+    # Live view: one hero card, a visual per stage, a stepper, retry, cancel; nothing from the old card.
+    for element in ("live", "hero-visual", "live-label", "live-status", "live-elapsed", "live-left", "stepper",
+                    "retry", "cancel", "leave-note", "dl-meter", "tx-part", "tr-chips", "done-badge"):  # fmt: skip
+        assert f'id="{element}"' in html, element
+    for stage in ("waiting", "info", "captions", "download", "convert", "transcribe", "clean", "translate", "save", "failed"):
+        assert f'data-stage="{stage}"' in html, stage
+    for gone in ("stat-step", "stat-source", "activity", "skeleton", "progress-bar", "failure-message"):
+        assert f'id="{gone}"' not in html, gone
+    assert "img.youtube.com" not in html and "youtube-logo" not in html  # the video's own thumbnail only
+
+
+def test_static_urls_change_when_the_file_changes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import transcribe.web as web
+
+    static = tmp_path / "static"
+    static.mkdir()
+    (static / "app.js").write_text("one", encoding="utf-8")
+    monkeypatch.setattr(web, "HERE", tmp_path)
+    monkeypatch.setattr(web, "_asset_versions", {})
+    first = web.asset_url("app.js")
+    assert first.startswith("/static/app.js?v=") and first == web.asset_url("app.js")
+    (static / "app.js").write_text("two", encoding="utf-8")
+    os.utime(static / "app.js", (1, 1))  # a new mtime, as an edit or a new image gives
+    assert web.asset_url("app.js") != first
+
+
+def test_pages_link_assets_by_content_hash(client: TestClient) -> None:
+    html = client.get("/").text
+    assert re.search(r'/static/app\.css\?v=[0-9a-f]{12}"', html)
+    assert re.search(r'/static/app\.js\?v=[0-9a-f]{12}"', html)
 
 
 def test_missing_job_page_is_404_and_does_not_echo_the_id(client: TestClient) -> None:

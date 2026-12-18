@@ -38,7 +38,7 @@ argos = ["argostranslate>=1.9"]
 include = ["transcribe*"]
 
 [tool.setuptools.package-data]
-"transcribe.web" = ["templates/*.html", "static/*"]
+"transcribe.web" = ["templates/*.html", "templates/stages/*.html", "static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

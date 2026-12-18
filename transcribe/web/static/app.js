@@ -248,29 +248,25 @@ const Transcribe = (() => {
 
   // -- job page -----------------------------------------------------------------------------------
 
-  const STEPS = {
+  // The stepper: one dot per step, only for the path the job takes. `stages` are the visuals that light it up.
+  const STEPPER = {
     common: [
-      ["validating", "Check the link"],
-      ["fetching_info", "Get video info"],
-      ["finding_captions", "Look for a transcript"],
+      { label: "Check the link", stages: ["validating"] },
+      { label: "Video info", stages: ["fetching_info"] },
+      { label: "Find captions", stages: ["finding_captions"] },
     ],
     captions: [
-      ["downloading_captions", "Download the transcript"],
-      ["normalizing", "Clean up the text"],
-      ["punctuating", "Add punctuation (if needed)"],
+      { label: "Read captions", stages: ["downloading_captions"] },
+      { label: "Clean up", stages: ["normalizing", "punctuating"] },
     ],
     audio: [
-      ["extracting_audio", "Download the audio"],
-      ["chunking", "Split the audio"],
-      ["transcribing", "Transcribe the audio"],
-      ["merging", "Join the pieces"],
+      { label: "Download audio", stages: ["extracting_audio"] },
+      { label: "Convert", stages: ["converting"] },
+      { label: "Transcribe", stages: ["chunking", "transcribing", "merging"] },
     ],
-    translating: [["translating", "Translate"]],
-    saving: [["saving", "Save files"]],
+    translating: [{ label: "Translate", stages: ["translating"] }],
+    saving: [{ label: "Save files", stages: ["saving"] }],
   };
-  const STEP_LABELS = Object.fromEntries(Object.values(STEPS).flat());
-  STEP_LABELS.queued = "Waiting for a free slot";
-  STEP_LABELS.done = "Done";
 
   const FORMATS = [
     ["txt", "TXT"],
@@ -291,12 +287,16 @@ const Transcribe = (() => {
       lang: null,
       view: "single",
       query: "",
-      path: null,
+      path: null, // "captions" or "audio" once known
       player: null,
       playerRequested: false,
       active: -1,
       timer: null,
       optionsKey: "",
+      // live view
+      stage: null,
+      parts: null, // { at, part }: when a transcribed part was first seen, for the time-left estimate
+      ticker: null,
     };
     // Language and view live in the URL hash, so a link opens the same view: #lang=hi&view=side
     const fromHash = new URLSearchParams(window.location.hash.slice(1));
@@ -323,22 +323,25 @@ const Transcribe = (() => {
           window.location.href = "/";
           return;
         }
-        $("progress-label").textContent = `Lost contact with the server, retrying… (${err.message})`;
+        $("live-status").textContent = `Lost contact with the server, retrying… (${err.message})`;
         state.timer = setTimeout(refresh, 4000);
         return;
       }
       state.job = job;
-      renderHeader(job);
-      if (job.status === "failed") {
-        show($("progress"), false);
-        show($("failure"), true);
-        $("failure-message").textContent = job.error || "Something went wrong.";
-      } else if (job.status === "done") {
-        show($("progress"), false);
+      setThumbnails(videoId(job.url));
+      const running = ACTIVE.has(job.status);
+      if (running && !state.ticker) state.ticker = setInterval(tick, 1000);
+      if (!running && state.ticker) {
+        clearInterval(state.ticker);
+        state.ticker = null;
+      }
+      if (job.status === "done") {
+        show($("live"), false);
+        renderHeader(job);
         show($("result"), true);
         await renderResult(job);
       } else {
-        renderProgress(job);
+        renderLive(job);
       }
       const busy = ACTIVE.has(job.status) || Object.values(job.translations).some((t) => ACTIVE.has(t.status));
       if (busy) state.timer = setTimeout(refresh, 1500);
@@ -353,12 +356,7 @@ const Transcribe = (() => {
       $("video-channel").textContent = meta.channel || "";
       $("video-duration").textContent = meta.duration ? `${meta.channel ? " · " : ""}${clock(meta.duration)}` : "";
       $("video-link").href = meta.url;
-      if (meta.thumbnail && job.status !== "done") {
-        $("video-thumb").src = meta.thumbnail;
-        show($("video-thumb"), true);
-      } else {
-        show($("video-thumb"), false);
-      }
+      show($("done-badge"), job.status === "done");
       if (job.source) {
         const badge = $("source-badge");
         badge.dataset.kind = job.source.type;
@@ -372,35 +370,316 @@ const Transcribe = (() => {
       }
     }
 
-    function renderProgress(job) {
-      if (STEPS.audio.some(([s]) => s === job.step)) state.path = "audio";
-      else if (STEPS.captions.some(([s]) => s === job.step)) state.path = "captions";
-      const steps = [
-        ...STEPS.common,
-        ...(state.path ? STEPS[state.path] : []),
-        ...(job.target_languages.length ? STEPS.translating : []),
-        ...STEPS.saving,
-      ];
-      const current = steps.findIndex(([s]) => s === job.step);
-      $("steps").replaceChildren(
-        ...steps.map(([step, label], i) =>
-          el("li", {
-            class: "step",
-            dataset: { state: current === -1 ? "todo" : i < current ? "done" : i === current ? "current" : "todo" },
-            "aria-current": i === current ? "step" : null,
-            text: label,
-          }),
+    // ---- live view: one visual per stage (templates/stages/*.html), chosen from the job's real step and detail
+
+    function videoId(url) {
+      try {
+        const u = new URL(url);
+        return u.searchParams.get("v") || u.pathname.split("/").filter(Boolean).pop() || null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    // Every img.js-thumb gets the video's thumbnail: hqdefault, then mqdefault, then the neutral placeholder.
+    function setThumbnails(id) {
+      if (!id) return;
+      const sources = [`https://i.ytimg.com/vi/${id}/hqdefault.jpg`, `https://i.ytimg.com/vi/${id}/mqdefault.jpg`];
+      for (const img of document.querySelectorAll("img.js-thumb")) {
+        if (img.dataset.video === id) continue;
+        img.dataset.video = id;
+        let next = 0;
+        const box = img.parentElement;
+        img.onload = () => {
+          img.hidden = false;
+          box.dataset.state = "loaded";
+        };
+        img.onerror = () => {
+          if (next < sources.length) img.src = sources[next++];
+          else box.dataset.state = "failed";
+        };
+        img.src = sources[next++];
+      }
+    }
+
+    // The visual for a step. extracting_audio is two visuals: downloading, then converting (its detail says so).
+    function stageFor(job) {
+      if (job.status === "failed") return "failed";
+      const converting = job.step === "extracting_audio" && /^converting/.test(job.detail || "");
+      return (
+        {
+          queued: "waiting",
+          starting: "waiting",
+          validating: "info",
+          fetching_info: "info",
+          finding_captions: "captions",
+          downloading_captions: "captions",
+          extracting_audio: converting ? "convert" : "download",
+          chunking: "transcribe",
+          transcribing: "transcribe",
+          merging: "transcribe",
+          normalizing: "clean",
+          punctuating: "clean",
+          translating: "translate",
+          saving: "save",
+        }[job.step] || "info"
+      );
+    }
+
+    // Stage-specific updates. A new stage needs a partial, an entry in stageFor and, if it shows data, one here.
+    const STAGE_UPDATE = {
+      download: updateDownload,
+      transcribe: updateTranscribe,
+      translate: updateTranslate,
+    };
+
+    function stepKey(job) {
+      return job.step === "extracting_audio" && /^converting/.test(job.detail || "") ? "converting" : job.step;
+    }
+
+    function renderLive(job) {
+      show($("live"), true);
+      const failed = job.status === "failed";
+      if (job.source_mode === "audio_only" || STEPPER.audio.some((s) => s.stages.includes(job.step))) state.path = "audio";
+      else if (STEPPER.captions.some((s) => s.stages.includes(job.step))) state.path = "captions";
+
+      const stage = stageFor(job);
+      if (stage !== state.stage) {
+        // Showing a stage restarts its animations; hiding the others stops theirs.
+        for (const node of $("hero-visual").children) node.hidden = node.dataset.stage !== stage;
+        state.stage = stage;
+      }
+      (STAGE_UPDATE[stage] || (() => {}))(job);
+
+      const meta = job.metadata;
+      if (meta) {
+        $("live-title").textContent = meta.title;
+        $("live-meta").textContent = [meta.channel, meta.duration ? clock(meta.duration) : null].filter(Boolean).join(" · ");
+        document.title = `${meta.title} · Transcribe`;
+      } else if (failed) {
+        $("live-title").textContent = job.url; // YouTube never answered: show what was asked for
+        $("live-meta").textContent = "";
+      }
+      $("live-label").textContent = failed ? "Couldn't transcribe this video" : labelFor(job);
+      const status = failed ? job.error || "Something went wrong." : statusFor(job);
+      $("live-status").textContent = status;
+      $("live-status").classList.toggle("is-error", failed);
+      show($("live-numbers"), !failed);
+      show($("live-retry"), failed);
+      show($("leave-note"), !failed);
+      $("cancel").textContent = failed ? "Delete this job" : "Cancel and delete";
+      // A failed job's step is recorded as "failed", so where it stopped is unknown: no stepper then.
+      show($("stepper"), !failed);
+      if (!failed) renderStepper(job);
+      tick();
+    }
+
+    function labelFor(job) {
+      const fraction = /^(\d+)\/(\d+)$/.exec(job.detail || "");
+      switch (stepKey(job)) {
+        case "queued":
+          return "Waiting for a free slot…";
+        case "starting":
+          return "Starting…";
+        case "validating":
+          return "Checking the link…";
+        case "fetching_info":
+          return "Getting video info…";
+        case "finding_captions":
+          return "Looking for captions…";
+        case "downloading_captions":
+          return "Reading captions from YouTube…";
+        case "extracting_audio":
+          return "Downloading audio…";
+        case "converting":
+          return "Converting audio…";
+        case "chunking":
+          return "Preparing the audio…";
+        case "transcribing":
+          return fraction && Number(fraction[2]) > 1
+            ? `Transcribing part ${Math.min(Number(fraction[1]) + 1, Number(fraction[2]))} of ${fraction[2]}…`
+            : "Transcribing…";
+        case "merging":
+          return "Joining the parts…";
+        case "normalizing":
+          return "Cleaning up the text…";
+        case "punctuating":
+          return "Adding punctuation…";
+        case "translating":
+          return "Translating…";
+        case "saving":
+          return "Saving files…";
+        default:
+          return "Working…";
+      }
+    }
+
+    function captionName(detail) {
+      const m = /^(creator|auto):(.+)$/.exec(detail || "");
+      if (!m) return "";
+      const lang = langName(m[2]);
+      return m[1] === "creator" ? `The creator's ${lang} captions` : `YouTube's automatic ${lang} captions`;
+    }
+
+    function engineText(job) {
+      if (job.engine === "local") return `Whisper ${job.model}, on this computer`;
+      return `${job.engine === "gemini" ? "Gemini" : "OpenAI"} ${job.model}`;
+    }
+
+    // The small line under the label: what exactly is happening, from data the job really has.
+    function statusFor(job) {
+      const fraction = /^(\d+)\/(\d+)$/.exec(job.detail || "");
+      switch (stepKey(job)) {
+        case "queued":
+          return "Other jobs are running; this one starts by itself.";
+        case "validating":
+        case "fetching_info":
+          return "youtube.com";
+        case "finding_captions":
+          return job.source_mode === "audio_only"
+            ? "Skipped: you chose to transcribe the audio."
+            : job.source_mode === "prefer_audio_over_auto"
+              ? "Creator captions only; otherwise the audio is transcribed."
+              : "Creator captions first, then YouTube's automatic ones.";
+        case "downloading_captions":
+          return captionName(job.detail);
+        case "extracting_audio":
+          return job.source_mode === "audio_only"
+            ? "You chose to transcribe the audio."
+            : "No captions to reuse, so the audio will be transcribed.";
+        case "converting":
+          return "To 16 kHz mono WAV, the format the speech engine reads.";
+        case "chunking":
+          return "Splitting it into parts.";
+        case "transcribing":
+          return engineText(job);
+        case "merging":
+          return "Lining up the timestamps.";
+        case "punctuating":
+          return "With Gemini.";
+        case "translating": {
+          const into = `Into ${job.target_languages.map(langName).join(", ")}`;
+          return fraction ? `${into} · ${fraction[1]} of ${fraction[2]} done` : into;
+        }
+        case "saving":
+          return "TXT, SRT, VTT and JSON.";
+        default:
+          return "";
+      }
+    }
+
+    function updateDownload(job) {
+      // detail: "12.4 of 48.1 MB · 3.2 MB/s · 11 s left" (or "12.4 MB · …" when YouTube doesn't give the size)
+      const detail = job.detail || "";
+      const sized = /^([\d.]+) of ([\d.]+) MB/.exec(detail);
+      const pct = sized && Number(sized[2]) > 0 ? Math.min(100, (Number(sized[1]) / Number(sized[2])) * 100) : null;
+      const panel = document.querySelector(".stage-download .dl-panel");
+      panel.toggleAttribute("data-indeterminate", pct === null);
+      panel.style.setProperty("--p", `${pct ?? 0}%`);
+      $("dl-pct").textContent = pct === null ? "" : `${Math.floor(pct)}%`;
+      $("dl-mb").textContent = detail.replace(/ · \d+ (s|min) left$/, "") || "Starting the download…";
+    }
+
+    function updateTranscribe(job) {
+      const fraction = /^(\d+)\/(\d+)$/.exec(job.detail || "");
+      const many = fraction && Number(fraction[2]) > 1;
+      $("tx-part").textContent = many ? `${fraction[1]} of ${fraction[2]} parts done` : "";
+      show($("tx-part"), Boolean(many));
+    }
+
+    function updateTranslate(job) {
+      const fraction = /^(\d+)\/(\d+)$/.exec(job.detail || "");
+      const done = fraction ? Number(fraction[1]) : 0;
+      const key = `${job.target_languages.join(",")}|${done}`;
+      const box = $("tr-chips");
+      if (box.dataset.key === key) return;
+      box.dataset.key = key;
+      box.replaceChildren(
+        ...job.target_languages.map((code, i) =>
+          el("span", { class: "lang-chip", dataset: { state: i < done ? "done" : i === done ? "current" : "todo" }, text: code.toUpperCase() }),
         ),
       );
-      let label = STEP_LABELS[job.step] || job.step;
+    }
+
+    function renderStepper(job) {
+      const steps = [
+        ...STEPPER.common,
+        ...(state.path ? STEPPER[state.path] : []),
+        ...(job.target_languages.length ? STEPPER.translating : []),
+        ...STEPPER.saving,
+      ];
+      const key = stepKey(job);
+      const current = steps.findIndex((s) => s.stages.includes(key));
+      const failed = job.status === "failed";
+      $("stepper").replaceChildren(
+        ...steps.map((step, i) => {
+          const st = current === -1 ? "todo" : i < current ? "done" : i > current ? "todo" : failed ? "failed" : "current";
+          return el(
+            "li",
+            { class: "st", dataset: { state: st }, "aria-current": st === "current" ? "step" : null },
+            el("span", { class: "st-dot", "aria-hidden": "true" }),
+            el("span", { class: "st-label", text: step.label }),
+          );
+        }),
+      );
+    }
+
+    // Once a second while the job runs: the elapsed clock and, when there's a real estimate, the time left.
+    function tick() {
+      const job = state.job;
+      if (!job || !ACTIVE.has(job.status)) return;
+      const started = Date.parse(job.started_at || "");
+      const since = isFinite(started) ? started : Date.parse(job.created_at);
+      const seconds = isFinite(since) ? Math.max(0, (Date.now() - since) / 1000) : 0;
+      $("live-elapsed").textContent = `${isFinite(started) ? "Elapsed" : "Waiting"} ${clock(seconds)}`;
+      const left = timeLeft(job);
+      $("live-left").textContent = left ? `· ${left}` : "";
+      show($("live-left"), Boolean(left));
+    }
+
+    // Only real estimates: yt-dlp's during the download, the pace of finished parts while transcribing.
+    function timeLeft(job) {
+      const roughly = (seconds) =>
+        seconds < 45 ? "less than a minute left" : seconds < 90 ? "about a minute left" : `about ${Math.round(seconds / 60)} min left`;
+      if (stepKey(job) === "extracting_audio") {
+        const m = /(\d+) (s|min) left$/.exec(job.detail || "");
+        return m ? `${roughly(Number(m[1]) * (m[2] === "min" ? 60 : 1))} to download` : null;
+      }
       const fraction = /^(\d+)\/(\d+)$/.exec(job.detail || "");
-      if (fraction && job.step === "transcribing") label += `: part ${fraction[1]} of ${fraction[2]}`;
-      else if (fraction && job.step === "translating") label += `: ${fraction[1]} of ${fraction[2]} languages`;
-      $("progress-label").textContent = `${label}…`;
-      const pct = Math.round(job.progress);
-      $("progress-pct").textContent = `${pct}%`;
-      $("progress-bar").style.width = `${pct}%`;
-      $("progress-bar").parentElement.setAttribute("aria-valuenow", String(pct));
+      if (job.step !== "transcribing" || !fraction) return null;
+      const [i, n] = [Number(fraction[1]), Number(fraction[2])];
+      if (!state.parts || i < state.parts.part) state.parts = { at: Date.now(), part: i };
+      const finished = i - state.parts.part;
+      if (finished < 1 || i >= n) return null;
+      return roughly(((Date.now() - state.parts.at) / 1000 / finished) * (n - i));
+    }
+
+    // Try again: the same link and settings as a new job. One click only; the failed job stays in Recent.
+    async function retry() {
+      const job = state.job;
+      const button = $("retry");
+      if (!job || button.disabled) return;
+      button.disabled = true;
+      button.textContent = "Starting…";
+      show($("retry-error"), false);
+      const body = {
+        url: job.url,
+        language: job.language,
+        engine: job.engine,
+        source_mode: job.source_mode,
+        punctuate: job.punctuate,
+        keep_sound_labels: job.keep_sound_labels,
+        target_languages: job.target_languages,
+      };
+      try {
+        const { job_id } = await api("/api/jobs", { method: "POST", body: JSON.stringify(body) });
+        window.location.href = `/jobs/${encodeURIComponent(job_id)}`;
+      } catch (err) {
+        $("retry-error").textContent = err.message; // no job was created, so another try is safe
+        show($("retry-error"), true);
+        button.disabled = false;
+        button.textContent = "Try again";
+      }
     }
 
     // ---- result
@@ -701,7 +980,10 @@ const Transcribe = (() => {
       }
       window.location.href = "/";
     };
-    $("cancel").addEventListener("click", () => remove("Stop this job and delete it?"));
+    $("cancel").addEventListener("click", () =>
+      remove(state.job && state.job.status === "failed" ? "Delete this job?" : "Stop this job and delete it?"),
+    );
+    $("retry").addEventListener("click", retry);
     $("delete").addEventListener("click", () => remove("Delete this transcript and its files?"));
 
     refresh();

@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # Transcribe: web page + API on port 8000. CPU only; Whisper models download into /data/models on first use.
 #
 #   docker compose up --build        then open http://127.0.0.1:8000
@@ -9,7 +10,6 @@ FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     DATA_DIR=/data \
     HF_HUB_DISABLE_TELEMETRY=1
@@ -20,9 +20,13 @@ RUN apt-get update \
 COPY --from=deno /deno /usr/local/bin/deno
 
 WORKDIR /app
+# Dependencies first, in their own layer, so a code change doesn't download them all again.
 COPY pyproject.toml README.md ./
+RUN --mount=type=cache,target=/root/.cache/pip \
+    mkdir -p transcribe && touch transcribe/__init__.py \
+    && pip install . && pip uninstall -y transcribe && rm -rf transcribe build *.egg-info
 COPY transcribe ./transcribe
-RUN pip install .
+RUN pip install --no-deps .
 
 # Run as a normal user; /data holds the job database, outputs and downloaded models.
 RUN useradd --create-home --uid 10001 app && mkdir -p /data && chown app:app /data

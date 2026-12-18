@@ -275,3 +275,32 @@ Recorded so Phase 5 has a starting point. Measured on an RTX 4050 Laptop GPU (6 
 87. **Compose publishes the port on 127.0.0.1 only:** the app has no accounts, and YouTube blocks
     many server IPs anyway. `.env` is read if present; the cookies file is an optional read-only
     mount.
+
+## Live progress view
+
+88. **One hero card whose visual follows the job's real stage** (step + detail): waiting, info,
+    captions, download, convert, transcribe, clean, translate, save, failed. Each visual is its own
+    partial in `templates/stages/`, plain inline SVG and CSS keyframes; adding a stage is a partial,
+    a line in `stageFor`, and CSS. The text lines inside visuals are illustrative bars, never words.
+89. **Audio downloads report bytes, speed and time left** from yt-dlp's progress hook, at most
+    twice a second, as `detail` ("12.4 of 48.1 MB · 3.2 MB/s · 11 s left"); the page reads the
+    percentage and MB from it. The bar never moves backwards. If the job is cancelled mid-download
+    the hook stops yt-dlp at once, without a retry.
+90. **Time left only when real:** yt-dlp's estimate during the download, and the pace of finished
+    parts during transcription. Otherwise nothing is shown (no dash, no guess).
+91. **"Convert" is a visual and a stepper dot, not a backend stage:** it is the end of
+    `extracting_audio`, flagged by the "converting…" detail. The source format isn't sent, so the
+    visual says "audio → .wav".
+92. **Docker installs dependencies in their own layer** (with a pip cache mount), so code changes
+    rebuild in seconds instead of downloading every package again.
+93. **Static files are linked by content hash** (`/static/app.js?v=<sha256[:12]>`): a changed file
+    gets a new URL, so a browser never runs a cached old script against a new page.
+94. **Thumbnails come from `i.ytimg.com/vi/<id>/hqdefault.jpg`**, then `mqdefault`, then a neutral
+    placeholder, with a generic play icon; no YouTube logo or brand art.
+95. **Try again resubmits the same link and settings as a new job** through `POST /api/jobs` (the
+    backend has no retry). The failed job stays in Recent; the button is disabled after one click
+    and only re-enabled if no job was created.
+96. **A failed job shows no stepper:** the worker records `step="failed"`, so where it stopped isn't
+    known, and showing every step grey would mislead.
+97. **Reduced motion:** every animated element's base style is its finished look, so with
+    animations off each stage is a still picture of the same scene.

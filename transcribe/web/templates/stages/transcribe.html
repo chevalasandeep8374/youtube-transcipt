@@ -1,0 +1,10 @@
+{# chunking, transcribing, merging: speech on the left becomes text on the right #}
+{% from "stages/_thumb.html" import wave, lines %}
+<div class="stage stage-transcribe" data-stage="transcribe" hidden>
+  <div class="split">
+    {{ wave("tx-wave") }}
+    <svg class="tx-arrow" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
+    {{ lines([90, 72, 84, 58, 76], "typed") }}
+  </div>
+  <span id="tx-part" class="corner-chip" hidden></span>
+</div>

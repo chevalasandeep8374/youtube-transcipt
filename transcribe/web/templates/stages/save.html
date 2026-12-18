@@ -1,0 +1,14 @@
+{# saving: the files we write drop into a folder, then a check #}
+<div class="stage stage-save" data-stage="save" hidden>
+  <div class="save" aria-hidden="true">
+    <div class="drops">
+      {% for f in ["TXT", "SRT", "VTT", "JSON"] %}<span class="drop" style="--i:{{ loop.index0 }}">{{ f }}</span>{% endfor %}
+    </div>
+    <svg class="folder" viewBox="0 0 64 48" width="120" height="90">
+      <path d="M2 8a4 4 0 0 1 4-4h16l6 6h30a4 4 0 0 1 4 4v28a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4z"/>
+    </svg>
+    <span class="save-check">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+    </span>
+  </div>
+</div>

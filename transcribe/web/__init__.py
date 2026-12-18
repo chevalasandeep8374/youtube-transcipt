@@ -1,5 +1,6 @@
 """Web UI: two server-rendered pages (home, job) whose script talks to the JSON API."""
 
+import hashlib
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,20 @@ HERE = Path(__file__).parent
 USE_POLICY = "Only transcribe videos you own or have permission to use."
 PERMISSION_LABEL = "I own this video or have permission to transcribe it."
 ENGINE_LABELS = {"local": "Local (faster-whisper)", "gemini": "Gemini API", "openai": "OpenAI API"}
+
+
+_asset_versions: dict[str, tuple[float, str]] = {}
+
+
+def asset_url(name: str) -> str:
+    """/static/<name>?v=<content hash>: a changed file gets a new URL, so browsers never run a stale copy."""
+    path = HERE / "static" / name
+    mtime = path.stat().st_mtime
+    cached = _asset_versions.get(name)
+    if cached is None or cached[0] != mtime:
+        cached = (mtime, hashlib.sha256(path.read_bytes()).hexdigest()[:12])
+        _asset_versions[name] = cached
+    return f"/static/{name}?v={cached[1]}"
 
 
 def page_config(settings: Settings, *, translator_injected: bool, engines_injected: bool = False) -> dict[str, Any]:
@@ -54,6 +69,7 @@ def register_web(
         context |= {
             "config": page_config(settings, translator_injected=translator_injected, engines_injected=engines_injected),
             "version": __version__,
+            "asset": asset_url,
             "use_policy": USE_POLICY,
             "permission_label": PERMISSION_LABEL,
         }

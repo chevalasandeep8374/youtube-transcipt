@@ -21,7 +21,7 @@ from transcribe.ffmpeg import find_ffmpeg, wav_duration
 from transcribe.log import job_id_var
 from transcribe.errors import ExtractionError, TranscribeError
 from transcribe.models import Chunk, Segment, SourceMode, Transcript, TranscriptSource, VideoMetadata
-from transcribe.pipeline.audio import extract_audio
+from transcribe.pipeline.audio import DownloadProgress, extract_audio
 from transcribe.pipeline.captions import (
     CaptionChoice,
     choose_track,
@@ -71,6 +71,31 @@ class RunResult:
     transcript: Transcript
     files: dict[str, Path]
     translation_errors: dict[str, str] = field(default_factory=dict)
+
+
+def _megabytes(n: float) -> str:
+    return f"{n / 1_000_000:.1f}"
+
+
+def describe_download(p: DownloadProgress) -> str:
+    """Progress detail for the audio download, e.g. "12.4 of 48.1 MB · 3.2 MB/s · 11 s left"."""
+    if p.finished:
+        return "converting to 16 kHz mono WAV"
+    size = f"{_megabytes(p.downloaded)} of {_megabytes(p.total)} MB" if p.total else f"{_megabytes(p.downloaded)} MB"
+    parts = [size]
+    if p.speed:
+        parts.append(f"{_megabytes(p.speed)} MB/s")
+    if p.eta is not None and p.eta >= 1:
+        eta = int(p.eta)
+        parts.append(f"{eta} s left" if eta < 90 else f"{round(eta / 60)} min left")
+    return " · ".join(parts)
+
+
+def download_percent(p: DownloadProgress) -> float:
+    """Where the bar stands during the download: 90% of the step, the rest is conversion."""
+    begin, end = STEP_END["finding_captions"], STEP_END["extracting_audio"]
+    share = 1.0 if p.finished else (min(1.0, p.downloaded / p.total) if p.total else 0.0)
+    return begin + (end - begin) * 0.9 * share
 
 
 def normalize_language(language: str | None) -> str | None:
@@ -247,7 +272,20 @@ def run_pipeline(
         if transcript is None:
             progress("extracting_audio", STEP_END["finding_captions"], None)
             ffmpeg = find_ffmpeg(settings.ffmpeg_binary)
-            wav = extract_audio(ref.canonical_url, workdir, settings, ffmpeg, ydl_factory=ydl_factory)
+            bar = [STEP_END["finding_captions"]]
+
+            def on_download(p: DownloadProgress) -> None:
+                bar[0] = max(bar[0], download_percent(p))  # a report without a size never moves it back
+                progress("extracting_audio", bar[0], describe_download(p))
+
+            wav = extract_audio(
+                ref.canonical_url,
+                workdir,
+                settings,
+                ffmpeg,
+                ydl_factory=ydl_factory,
+                on_progress=on_download,
+            )
             transcript = transcribe_wav(
                 wav,
                 metadata,

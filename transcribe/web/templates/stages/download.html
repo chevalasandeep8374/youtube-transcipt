@@ -1,0 +1,12 @@
+{# extracting_audio (downloading): small thumbnail, a waveform that fills with the real download progress #}
+{% from "stages/_thumb.html" import thumb, wave %}
+<div class="stage stage-download" data-stage="download" hidden>
+  <div class="split">
+    {{ thumb("small") }}
+    <div class="dl-panel">
+      {{ wave("dl-wave") }}
+      <div class="meter" aria-hidden="true"><span id="dl-meter"></span></div>
+      <p class="dl-numbers"><span id="dl-pct"></span><span id="dl-mb"></span></p>
+    </div>
+  </div>
+</div>

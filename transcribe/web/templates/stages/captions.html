@@ -1,0 +1,8 @@
+{# finding_captions, downloading_captions: a light bar scans the video, text lines come out beside it #}
+{% from "stages/_thumb.html" import thumb, lines %}
+<div class="stage stage-captions" data-stage="captions" hidden>
+  <div class="split">
+    {% call thumb("scan") %}<span class="scanbar" aria-hidden="true"></span>{% endcall %}
+    {{ lines([92, 70, 85, 60, 78, 50], "pulled") }}
+  </div>
+</div>

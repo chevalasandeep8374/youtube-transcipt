@@ -1,0 +1,13 @@
+{# normalizing, punctuating: messy words line up, punctuation pops in #}
+<div class="stage stage-clean" data-stage="clean" hidden>
+  <div class="clean" aria-hidden="true">
+    {% set rows = [[18, 26, 12, 22], [24, 14, 30], [16, 22, 18, 14], [28, 20]] %}
+    {% set marks = [".", ",", "?", "."] %}
+    {% for row in rows %}{% set r = loop.index0 %}
+    <div class="clean-row">
+      {% for w in row %}<span class="word" style="--w:{{ w }}%;--d:{{ r * 4 + loop.index0 }}"></span>{% endfor %}
+      <b class="mark" style="--d:{{ r }}">{{ marks[r] }}</b>
+    </div>
+    {% endfor %}
+  </div>
+</div>

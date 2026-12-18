@@ -64,13 +64,24 @@ def main(argv: list[str] | None = None) -> int:
     settings = get_settings()
 
     last_step: list[str | None] = [None]
+    # Download updates arrive twice a second: in a terminal they rewrite one line instead of scrolling.
+    live = sys.stdout.isatty()
+    open_line = [False]
 
     def progress(step: str, percent: float, detail: str | None) -> None:
         if step == last_step[0] and not detail:
             return
         last_step[0] = step
         label = STEP_LABELS.get(step, step)
-        print(f"[{percent:5.1f}%] {label}{' ' + detail if detail else ''}", flush=True)
+        line = f"[{percent:5.1f}%] {label}{' ' + detail if detail else ''}"
+        if live and step == "extracting_audio" and detail:
+            print("\r" + line.ljust(79), end="", flush=True)
+            open_line[0] = True
+            return
+        if open_line[0]:
+            print()
+            open_line[0] = False
+        print(line, flush=True)
 
     try:
         ref = validate_url(args.url)
