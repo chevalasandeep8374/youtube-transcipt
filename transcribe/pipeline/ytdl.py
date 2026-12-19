@@ -74,13 +74,19 @@ def base_options(settings: Settings) -> dict[str, Any]:
 
 # Order matters: the first matching pattern wins.
 _ERROR_PATTERNS: list[tuple[tuple[str, ...], type[TranscribeError]]] = [
-    (("not a bot", "confirm you're not", "confirm you’re not"), BotCheckError),
+    (("not a bot", "confirm you're not", "confirm you’re not", "captcha challenge"), BotCheckError),
     (("private video",), PrivateVideoError),
     (("confirm your age", "age-restricted", "age restricted", "inappropriate for some users"), AgeRestrictedError),
     (("available in your country", "geo restrict", "geo-restrict", "blocked it in your country"), RegionBlockedError),
     (
         (
+            # Whole phrases only: "requested format is not available" and the rate-limit message
+            # "this content isn't available, try again later" don't mean the video is gone.
             "video unavailable",
+            "video is unavailable",
+            "video is not available",
+            "video isn't available",
+            "video isn’t available",
             "has been removed",
             "account associated with this video has been terminated",
             "this video is no longer available",

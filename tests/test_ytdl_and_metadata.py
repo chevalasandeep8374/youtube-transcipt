@@ -30,6 +30,18 @@ REF = validate_url("https://youtu.be/dQw4w9WgXcQ")
         ("ERROR: [youtube] x: Sign in to confirm your age. This video may be inappropriate", AgeRestrictedError),
         ("ERROR: [youtube] x: The uploader has not made this video available in your country", RegionBlockedError),
         ("ERROR: [youtube] x: Video unavailable. This video has been removed by the uploader", VideoUnavailableError),
+        ("ERROR: [youtube] aaaaaaaaaaa: This video is unavailable", VideoUnavailableError),
+        ("ERROR: [youtube] x: This video is not available", VideoUnavailableError),
+        ("ERROR: [youtube] x: This video isn't available anymore", VideoUnavailableError),
+        ("ERROR: [youtube] x: This video isn’t available anymore", VideoUnavailableError),
+        # Similar wording, different problem:
+        ("ERROR: [youtube] x: This video is not available from your location due to geo restriction", RegionBlockedError),
+        (
+            "ERROR: [youtube] x: This video is unavailable. YouTube is requiring a captcha challenge before playback",
+            BotCheckError,
+        ),
+        ("ERROR: [youtube] x: Requested format is not available", ExtractionError),
+        ("ERROR: [youtube] x: This content isn't available, try again later", ExtractionError),
         ("ERROR: Unable to download webpage: <urlopen error timed out>", NetworkError),
         ("ERROR: unable to download video data: HTTP Error 503: Service Unavailable", NetworkError),
         ("ERROR: something entirely new", ExtractionError),
